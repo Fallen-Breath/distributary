@@ -31,7 +31,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(ReloadCommand.class)
 public abstract class ReloadCommandMixin
 {
-	@Inject(method = "method_13530", at = @At("HEAD"))
+	@Inject(
+			//#if MC >= 26.1
+			//$$ method = "lambda$register$0",
+			//#else
+			method = "method_13530",
+			//#endif
+			at = @At("HEAD")
+	)
 	private static void reloadDistributaryConfig(CallbackInfoReturnable<Integer> cir)
 	{
 		if (Config.shouldLog()) DistributaryMod.LOGGER.info("Config reloading");
