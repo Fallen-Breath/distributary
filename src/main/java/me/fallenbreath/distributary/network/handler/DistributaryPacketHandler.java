@@ -129,6 +129,9 @@ public class DistributaryPacketHandler extends ByteToMessageDecoder
 		ctx.channel().close();
 	}
 
+	//#if MC >= 1.21
+	//$$ @SuppressWarnings("deprecation")
+	//#endif
 	@Nullable
 	private RouteResult routeFor(Address address)
 	{

@@ -63,6 +63,9 @@ public class SrvResolver
 		return result;
 	}
 
+	//#if MC >= 1.21
+	//$$ @SuppressWarnings("deprecation")
+	//#endif
 	@Nullable
 	private static Address resolveSrvNoCache(String address)
 	{
