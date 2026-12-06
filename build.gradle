@@ -2,11 +2,12 @@ plugins {
 	id 'maven-publish'
 	id 'com.github.hierynomus.license' version '0.16.1' apply false
 	id 'com.gradleup.shadow' version '8.3.9' apply false
-	id 'fabric-loom' version '1.14-SNAPSHOT' apply false
+	id 'net.fabricmc.fabric-loom' version '1.19-SNAPSHOT' apply false
+	id 'net.fabricmc.fabric-loom-remap' version '1.19-SNAPSHOT' apply false
 
 	// https://github.com/ReplayMod/preprocessor
 	// https://github.com/Fallen-Breath/preprocessor
-	id 'com.replaymod.preprocess' version 'd452ef7612'
+	id 'com.replaymod.preprocess' version '89f7ccf7c4'
 
 	// https://github.com/Fallen-Breath/yamlang
 	id 'me.fallenbreath.yamlang' version '1.5.0' apply false
@@ -26,6 +27,7 @@ preprocess {
     def mc1204 = createNode('1.20.4', 1_20_04, '')
     def mc1206 = createNode('1.20.6', 1_20_06, '')
     def mc121  = createNode('1.21.11', 1_21_11, '')
+    def mc26   = createNode('26.1.2', 26_01_02, null)
 
 	mc114.link(mc115, null)
 	mc115.link(mc116, null)
@@ -36,6 +38,12 @@ preprocess {
     mc1202.link(mc1204, null)
     mc1204.link(mc1206, null)
     mc1206.link(mc121, null)
+    mc121.link(mc26, null)
+
+	// See https://github.com/Fallen-Breath/fabric-mod-template/blob/1d72d77a1c5ce0bf060c2501270298a12adab679/build.gradle#L55-L63
+	for (final def node in getNodes()) {
+		findProject(node.project).ext.mcVersion = node.mcVersion
+	}
 }
 
 tasks.register('buildAndGather') {

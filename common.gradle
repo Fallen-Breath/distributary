@@ -1,39 +1,54 @@
+final int mcVersion = project.mcVersion
+final boolean unobfuscated = mcVersion >= 26_00_00
+
 apply plugin: 'maven-publish'
 apply plugin: 'com.github.hierynomus.license'
 apply plugin: 'com.gradleup.shadow'
-apply plugin: 'fabric-loom'
+apply plugin: unobfuscated ? 'net.fabricmc.fabric-loom' : 'net.fabricmc.fabric-loom-remap'
 apply plugin: 'com.replaymod.preprocess'
 apply plugin: 'me.fallenbreath.yamlang'
-
-int mcVersion = project.mcVersion
 
 repositories {
 	maven {
 		url = 'https://maven.parchmentmc.org'
+		content { includeGroup('org.parchmentmc.data') }
 	}
 	maven {
 		url = 'https://maven.fallenbreath.me/jitpack'
+        content { includeGroupAndSubgroups('com.github') }
 	}
 	maven {
 		url = 'https://maven.fallenbreath.me/releases'
+		content { includeGroup('me.fallenbreath') }
 	}
-}
-
-// https://github.com/FabricMC/fabric-loader/issues/783
-configurations {
-	modRuntimeOnly.exclude group: 'net.fabricmc', module: 'fabric-loader'
 }
 
 dependencies {
+	def processDependency = { dep ->
+		// https://github.com/FabricMC/fabric-loader/issues/783
+		if (dep instanceof ModuleDependency) {
+			if (!(dep.group == 'net.fabricmc' && dep.name == 'fabric-loader')) {
+				dep.exclude group: 'net.fabricmc', module: 'fabric-loader'
+			}
+		}
+		return dep
+	}
+	def autoImplementation = { Object... args -> processDependency(unobfuscated ? implementation(*args) : modImplementation(*args)) }
+	def autoRuntimeOnly = { Object... args -> processDependency(unobfuscated ? runtimeOnly(*args) : modRuntimeOnly(*args)) }
+	def autoLocalRuntime = { Object... args -> processDependency(unobfuscated ? localRuntime(*args) : modLocalRuntime(*args)) }
+	def autoCompileOnly = { Object... args -> processDependency(unobfuscated ? compileOnly(*args) : modCompileOnly(*args)) }
+
 	// loom
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
-	mappings loom.layered() {
-		officialMojangMappings()
-		if (project.parchment_version.size() > 0) {
-			parchment("org.parchmentmc.data:parchment-${project.minecraft_version}:${project.parchment_version}@zip")
+	if (!unobfuscated) {
+		mappings loom.layered() {
+			officialMojangMappings()
+			if (project.parchment_version.size() > 0) {
+				parchment("org.parchmentmc.data:parchment-${project.minecraft_version}:${project.parchment_version}@zip")
+			}
 		}
 	}
-	modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	autoImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
 
 	// libraries
 	shadow(implementation("io.netty:netty-codec-haproxy:4.1.104.Final")) {
@@ -42,15 +57,17 @@ dependencies {
 
 	// runtime mods
 	if (mcVersion < 11904) {
-		modRuntimeOnly("com.github.Fallen-Breath:lazydfu:${mcVersion < 11900 ? "0.1.2" : "a7cfc44c0c"}")
+        autoRuntimeOnly("com.github.Fallen-Breath:lazydfu:${mcVersion < 11900 ? "0.1.2" : "a7cfc44c0c"}")
 	}
-	modRuntimeOnly 'me.fallenbreath:mixin-auditor:0.1.0'
+    autoLocalRuntime 'me.fallenbreath:mixin-auditor:0.1.0'
 }
 
 String MIXIN_CONFIG_PATH = 'distributary.mixins.json'
 String LANG_DIR = 'assets/distributary/lang'
 JavaVersion JAVA_COMPATIBILITY
-if (mcVersion >= 12005) {
+if (mcVersion >= 260000) {
+	JAVA_COMPATIBILITY = JavaVersion.VERSION_25
+} else if (mcVersion >= 12005) {
 	JAVA_COMPATIBILITY = JavaVersion.VERSION_21
 } else if (mcVersion >= 11800) {
 	JAVA_COMPATIBILITY = JavaVersion.VERSION_17
@@ -84,18 +101,42 @@ shadowJar {
 	configurations = [project.configurations.shadow]
 	exclude("META-INF")
 	archiveClassifier.set('shadow')
-}
-
-import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
-tasks.withType(ShadowJar).configureEach {
 	enableRelocation = true
 	relocationPrefix = 'me.fallenbreath.distributary.libs'
 }
 
-remapJar {
-	dependsOn(shadowJar)
-	mustRunAfter(shadowJar)
-	inputFile = shadowJar.archiveFile
+if (unobfuscated) {
+	jar {
+		dependsOn(shadowJar)
+		mustRunAfter(shadowJar)
+		filesMatching('**/*.class') { entry ->
+			if (sourceSets.main.output.classesDirs.asFileTree.contains(entry.file)) {
+				entry.exclude()
+			}
+		}
+		from(zipTree(shadowJar.archiveFile)) {
+			exclude('META-INF/MANIFEST.MF')
+		}
+		duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+	}
+} else {
+	remapJar {
+		dependsOn(shadowJar)
+		mustRunAfter(shadowJar)
+		inputFile = shadowJar.archiveFile
+	}
+}
+
+// hack fix for a gradle 9.5 implicit_dependency issue
+afterEvaluate {
+	tasks.matching { it.name.startsWith('runClient') }.configureEach { runTask ->
+		parent.subprojects.findAll { it != project }.each { otherProject ->
+			def downloadAssets = otherProject.tasks.findByName('downloadAssets')
+			if (downloadAssets != null) {
+				runTask.mustRunAfter(downloadAssets)
+			}
+		}
+	}
 }
 
 String modVersionSuffix = ''
